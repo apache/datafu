@@ -284,6 +284,52 @@ class DataFrameOpsTests extends FunSuite with DataFrameSuiteBase {
     assertDataFrameEquals(expected, actual)
   }
 
+  val rangeBoundarySchema = StructType(
+    List(
+      StructField("point", IntegerType, false),
+      StructField("start", IntegerType, true),
+      StructField("end", IntegerType, true)
+    ))
+
+  test("joinWithRange excludes out-of-range points after decreasing resolution") {
+    val points = Seq(10, 11, 12, 15, 18, 19, 20, 21).toDF("point")
+    val ranges = Seq((12, 18)).toDF("start", "end")
+    
+    val expected = spark.createDataFrame(
+      sc.parallelize(
+        Seq(
+          Row(12, 12, 18), 
+          Row(15, 12, 18), 
+          Row(18, 12, 18)
+        )),
+      rangeBoundarySchema)
+
+    // With factor 10, points 10, 11 and 19 share the range's bucket
+    // but must be excluded. Both actual range boundaries are inclusive.
+    val actual = points.joinWithRange("point", ranges, "start", "end", 10L)
+
+    assertDataFrameNoOrderEquals(expected, actual)
+  }
+
+  test("joinWithRange matches points in a cross-bucket range") {
+    val points = Seq(11, 12, 19, 20, 27, 28).toDF("point")
+    val ranges = Seq((12, 27)).toDF("start", "end")
+
+    val expected = spark.createDataFrame(
+      sc.parallelize(
+        Seq(
+          Row(12, 12, 27),
+          Row(19, 12, 27),
+          Row(20, 12, 27),
+          Row(27, 12, 27)
+        )),
+      rangeBoundarySchema)
+
+    val actual = points.joinWithRange("point", ranges, "start", "end", 10L)
+
+    assertDataFrameNoOrderEquals(expected, actual)
+  }
+
   val expectedSchemaRangedJoinWithDedup = List(
     StructField("col_grp", StringType, true),
     StructField("col_ord", IntegerType, false),
